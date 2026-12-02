@@ -78,6 +78,16 @@ export class BookingsController {
 		return this.bookingsService.getUserBookings(req.user._id)
 	}
 
+	@Get(':id')
+	@ApiOperation({ summary: 'Get single booking by ID' })
+	@ApiResponse({ status: 200, description: 'Booking retrieved.' })
+	async getBookingById(
+		@Param('id', new ParseUUIDPipe()) id: string,
+		@Req() req: AuthenticatedRequest,
+	) {
+		return this.bookingsService.getBookingById(id, req.user._id, req.user.role)
+	}
+
 	@Get()
 	@UseGuards(RolesGuard)
 	@Roles('ADMIN')
@@ -85,6 +95,16 @@ export class BookingsController {
 	@ApiResponse({ status: 200, description: 'All bookings retrieved.' })
 	async getAllBookings() {
 		return this.bookingsService.getAllBookings()
+	}
+
+	@Patch(':id/confirm-payment')
+	@ApiOperation({ summary: 'Confirm payment for a pending booking' })
+	@ApiResponse({ status: 200, description: 'Booking confirmed.' })
+	async confirmPayment(
+		@Param('id', new ParseUUIDPipe()) id: string,
+		@Req() req: AuthenticatedRequest,
+	) {
+		return this.bookingsService.confirmPayment(id, req.user._id)
 	}
 
 	@Patch(':id/status')
@@ -97,6 +117,19 @@ export class BookingsController {
 		@Body() updateBookingStatusDto: UpdateBookingStatusDto,
 	) {
 		return this.bookingsService.updateStatus(id, updateBookingStatusDto)
+	}
+
+	@Patch(':id/pay-cancellation')
+	@ApiOperation({ summary: 'Pay cancellation fee and finalise cancellation' })
+	@ApiResponse({
+		status: 200,
+		description: 'Cancellation fee paid and booking cancelled.',
+	})
+	async payCancellationFee(
+		@Param('id', new ParseUUIDPipe()) id: string,
+		@Req() req: AuthenticatedRequest,
+	) {
+		return this.bookingsService.payCancellationFee(id, req.user._id)
 	}
 
 	@Patch(':id/cancel')

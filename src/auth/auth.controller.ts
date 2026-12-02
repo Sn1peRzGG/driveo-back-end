@@ -26,7 +26,9 @@ import {
 import { CreateUserDto } from '../users/dto/create-user.dto'
 import { UsersService } from '../users/users.service'
 import { AuthService } from './auth.service'
+import { ForgotPasswordDto } from './dto/forgot-password.dto'
 import { LoginDto } from './dto/login.dto'
+import { ResetPasswordDto } from './dto/reset-password.dto'
 import { JwtAuthGuard } from './jwt-auth.guard'
 import { LoginThrottlerGuard } from './login-throttler.guard'
 
@@ -49,7 +51,7 @@ export class AuthController {
 	) {}
 
 	@UseGuards(LoginThrottlerGuard)
-	@Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 attempts / 15 mins
+	@Throttle({ default: { limit: 5, ttl: 900000 } })
 	@Post('login')
 	@ApiOperation({ summary: 'Authenticate user and set JWT cookie' })
 	@ApiResponse({ status: 201, description: 'Successfully logged in.' })
@@ -90,6 +92,27 @@ export class AuthController {
 		res.cookie('jwt', access_token, jwtCookieOptions)
 
 		return { message: 'Successfully registered and logged in', user }
+	}
+
+	@UseGuards(LoginThrottlerGuard)
+	@Throttle({ default: { limit: 5, ttl: 900000 } })
+	@Post('forgot-password')
+	@HttpCode(HttpStatus.OK)
+	@ApiOperation({ summary: 'Generate password reset code' })
+	@ApiResponse({ status: 200, description: 'Reset code generated.' })
+	@ApiResponse({ status: 404, description: 'Email not found.' })
+	@ApiResponse({ status: 429, description: 'Too many requests.' })
+	async forgotPassword(@Body() dto: ForgotPasswordDto) {
+		return this.authService.forgotPassword(dto)
+	}
+
+	@Post('reset-password')
+	@HttpCode(HttpStatus.OK)
+	@ApiOperation({ summary: 'Reset user password with code' })
+	@ApiResponse({ status: 200, description: 'Password successfully updated.' })
+	@ApiResponse({ status: 400, description: 'Invalid or expired code.' })
+	async resetPassword(@Body() dto: ResetPasswordDto) {
+		return this.authService.resetPassword(dto)
 	}
 
 	@Post('logout')

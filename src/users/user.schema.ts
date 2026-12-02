@@ -74,6 +74,20 @@ export class User {
 		default: [],
 	})
 	savedVehicles!: string[]
+
+	@Prop({
+		type: String,
+		default: null,
+		select: false,
+	})
+	resetCode!: string | null
+
+	@Prop({
+		type: Date,
+		default: null,
+		select: false,
+	})
+	resetCodeExpires!: Date | null
 }
 
 export const UserSchema = SchemaFactory.createForClass(User)

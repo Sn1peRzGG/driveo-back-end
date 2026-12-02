@@ -360,6 +360,77 @@ export class BookingsService {
 		}
 	}
 
+	async getBookingById(
+		id: string,
+		userId: string,
+		role: string,
+	): Promise<Booking> {
+		const booking = await this.bookingModel
+			.findById(id)
+			.populate({
+				path: 'vehicle',
+				populate: [{ path: 'brand' }, { path: 'model' }, { path: 'category' }],
+			})
+			.populate('pickupCity')
+			.populate('returnCity')
+			.exec()
+
+		if (!booking) {
+			throw new NotFoundException(`Booking with ID ${id} not found`)
+		}
+
+		const isStaff = ['ADMIN', 'FLEET_ADMIN', 'SYSADMIN', 'OWNER'].includes(role)
+		if (!isStaff && String(booking.user) !== String(userId)) {
+			throw new ForbiddenException('You can only view your own bookings')
+		}
+
+		return booking
+	}
+
+	async confirmPayment(id: string, userId: string): Promise<Booking> {
+		const session = await this.connection.startSession()
+		try {
+			let confirmedBooking!: Booking
+
+			await session.withTransaction(
+				async () => {
+					const booking = await this.bookingModel.findById(id).session(session)
+					if (!booking) {
+						throw new NotFoundException(`Booking with ID ${id} not found`)
+					}
+
+					if (String(booking.user) !== String(userId)) {
+						throw new ForbiddenException(
+							'You can only pay for your own bookings',
+						)
+					}
+
+					if (booking.status === BookingStatus.CONFIRMED) {
+						confirmedBooking = booking
+						return
+					}
+
+					if (booking.status !== BookingStatus.PENDING) {
+						throw new BadRequestException(
+							`Cannot complete payment for a booking with status ${booking.status}`,
+						)
+					}
+
+					booking.status = BookingStatus.CONFIRMED
+					confirmedBooking = await booking.save({ session })
+				},
+				{
+					readConcern: { level: 'majority' },
+					writeConcern: { w: 'majority' },
+				},
+			)
+
+			return confirmedBooking
+		} finally {
+			await session.endSession()
+		}
+	}
+
 	async getUserBookings(userId: string): Promise<Booking[]> {
 		return this.bookingModel
 			.find({ user: userId as any })
@@ -471,10 +542,11 @@ export class BookingsService {
 
 					if (
 						booking.status !== BookingStatus.PENDING &&
-						booking.status !== BookingStatus.CONFIRMED
+						booking.status !== BookingStatus.CONFIRMED &&
+						booking.status !== BookingStatus.ACTIVE
 					) {
 						throw new BadRequestException(
-							'Cannot cancel an active, completed, or already cancelled booking',
+							'Cannot cancel a completed or already cancelled booking',
 						)
 					}
 
@@ -502,7 +574,61 @@ export class BookingsService {
 					}
 
 					booking.cancellationFee = cancellationFee
+
+					if (cancellationFee > 0) {
+						booking.cancellationFeePaid = false
+					} else {
+						booking.cancellationFeePaid = true
+						booking.status = BookingStatus.CANCELLED
+					}
+
+					updatedBooking = await booking.save({ session })
+				},
+				{
+					readConcern: { level: 'majority' },
+					writeConcern: { w: 'majority' },
+				},
+			)
+
+			return updatedBooking
+		} finally {
+			await session.endSession()
+		}
+	}
+
+	async payCancellationFee(id: string, userId: string): Promise<Booking> {
+		const session = await this.connection.startSession()
+		try {
+			let updatedBooking!: Booking
+
+			await session.withTransaction(
+				async () => {
+					const booking = await this.bookingModel.findById(id).session(session)
+					if (!booking) {
+						throw new NotFoundException(`Booking with ID ${id} not found`)
+					}
+
+					if (String(booking.user) !== String(userId)) {
+						throw new ForbiddenException(
+							'You can only pay cancellation fees for your own bookings',
+						)
+					}
+
+					if (booking.cancellationFee <= 0) {
+						throw new BadRequestException(
+							'No cancellation fee is due for this booking',
+						)
+					}
+
+					if (booking.cancellationFeePaid) {
+						throw new BadRequestException(
+							'Cancellation fee has already been paid',
+						)
+					}
+
+					booking.cancellationFeePaid = true
 					booking.status = BookingStatus.CANCELLED
+
 					updatedBooking = await booking.save({ session })
 				},
 				{

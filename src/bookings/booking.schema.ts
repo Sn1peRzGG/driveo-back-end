@@ -70,6 +70,12 @@ export class Booking {
 	cancellationFee!: number
 
 	@Prop({
+		type: Boolean,
+		default: false,
+	})
+	cancellationFeePaid!: boolean
+
+	@Prop({
 		type: String,
 		enum: Object.values(BookingStatus),
 		default: BookingStatus.PENDING,

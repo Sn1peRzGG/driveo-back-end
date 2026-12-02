@@ -64,10 +64,12 @@ export class UsersService {
 			typeof (user as UserDocument).toObject === 'function'
 				? (user as UserDocument).toObject()
 				: user
-		const { password: _password, ...safeUser } = source as Record<
-			string,
-			unknown
-		>
+		const {
+			password: _password,
+			resetCode: _resetCode,
+			resetCodeExpires: _resetCodeExpires,
+			...safeUser
+		} = source as Record<string, unknown>
 		return safeUser
 	}
 
@@ -133,6 +135,28 @@ export class UsersService {
 		return this.userModel
 			.findOne({ email: email.toLowerCase() })
 			.select('+password')
+	}
+
+	async findByEmailWithResetCode(email: string) {
+		return this.userModel
+			.findOne({ email: email.toLowerCase() })
+			.select('+resetCode +resetCodeExpires')
+	}
+
+	async setResetCode(userId: string, code: string, expiresAt: Date) {
+		await this.userModel.findByIdAndUpdate(userId, {
+			resetCode: code,
+			resetCodeExpires: expiresAt,
+		})
+	}
+
+	async resetPassword(userId: string, newPassword: string) {
+		const hashedPassword = await bcrypt.hash(newPassword, 10)
+		await this.userModel.findByIdAndUpdate(userId, {
+			password: hashedPassword,
+			resetCode: null,
+			resetCodeExpires: null,
+		})
 	}
 
 	async update(
