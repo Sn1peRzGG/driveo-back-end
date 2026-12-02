@@ -63,6 +63,13 @@ export class Booking {
 	oneWayFee!: number
 
 	@Prop({
+		required: true,
+		min: 0,
+		default: 0,
+	})
+	cancellationFee!: number
+
+	@Prop({
 		type: String,
 		enum: Object.values(BookingStatus),
 		default: BookingStatus.PENDING,

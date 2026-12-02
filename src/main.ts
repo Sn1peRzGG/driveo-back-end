@@ -41,6 +41,8 @@ async function bootstrap() {
 		swaggerOptions: { persistAuthorization: true },
 	})
 
+	app.getHttpAdapter().getInstance().set('trust proxy', 1)
+
 	await app.listen(process.env.PORT ?? 5555)
 }
 

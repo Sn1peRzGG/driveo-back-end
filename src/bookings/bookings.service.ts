@@ -17,6 +17,11 @@ import { Booking, BookingDocument, BookingStatus } from './booking.schema'
 import { CreateBookingDto } from './dto/create-booking.dto'
 import { UpdateBookingStatusDto } from './dto/update-booking-status.dto'
 
+const MS_PER_HOUR = 60 * 60 * 1000
+const MS_PER_DAY = 24 * MS_PER_HOUR
+const TURNAROUND_BUFFER_HOURS = 48
+const MAX_ACTIVE_BOOKINGS = 5
+
 const BLOCKING_STATUSES = [
 	BookingStatus.PENDING,
 	BookingStatus.CONFIRMED,
@@ -36,6 +41,15 @@ interface BookingQuoteInput {
 	startDate: string
 	endDate: string
 	returnCity?: string
+}
+
+interface BookingCalculationInput {
+	vehicleId: string
+	startDate: string
+	endDate: string
+	pickupCity?: string
+	returnCity?: string
+	enforceStrictAvailability?: boolean
 }
 
 @Injectable()
@@ -84,15 +98,26 @@ export class BookingsService {
 			.session(session)
 			.lean()
 
-		return previousBooking
-			? String(previousBooking.returnCity)
-			: String(vehicle.city)
+		if (!previousBooking) {
+			return String(vehicle.city)
+		}
+
+		const gapHours =
+			(start.getTime() - new Date(previousBooking.endDate).getTime()) /
+			MS_PER_HOUR
+		if (gapHours >= TURNAROUND_BUFFER_HOURS) {
+			return String(vehicle.city)
+		}
+
+		return String(previousBooking.returnCity)
 	}
 
-	private async getQuoteData(input: BookingQuoteInput, session: ClientSession) {
-		const { vehicleId, startDate, endDate } = input
-		const start = this.normalizeStartDate(startDate)
-		const end = this.normalizeEndDate(endDate)
+	private async validateAndCalculateBooking(
+		input: BookingCalculationInput,
+		session: ClientSession,
+	) {
+		const start = this.normalizeStartDate(input.startDate)
+		const end = this.normalizeEndDate(input.endDate)
 		const today = new Date()
 		today.setUTCHours(0, 0, 0, 0)
 
@@ -106,113 +131,124 @@ export class BookingsService {
 			)
 		}
 
-		const vehicle = await this.vehicleModel
-			.findOne({ _id: vehicleId as any, isDeleted: false })
-			.session(session)
+		const vehicle = await this.vehicleModel.findOneAndUpdate(
+			{ _id: input.vehicleId as any, isDeleted: false },
+			{ $inc: { __v: 0 } },
+			{ session, returnDocument: 'after' },
+		)
 
 		if (!vehicle || !vehicle.isAvailable) {
 			throw new NotFoundException('Vehicle not found or unavailable for rental')
 		}
 
-		const pickupCityId = await this.resolveExpectedPickupCity(
+		const expectedPickupCityId = await this.resolveExpectedPickupCity(
 			vehicle,
 			start,
 			session,
 		)
-		const selectedReturnCityId = input.returnCity || pickupCityId
-		const returnCityExists = await this.cityModel
-			.exists({ _id: selectedReturnCityId as any })
-			.session(session)
 
-		if (!returnCityExists) {
+		if (input.pickupCity && input.pickupCity !== expectedPickupCityId) {
+			throw new BadRequestException(
+				'Pickup city must match the vehicle location on the start date',
+			)
+		}
+
+		const selectedReturnCityId = input.returnCity || expectedPickupCityId
+
+		const [pickupCity, returnCity, overlappingBooking, nextBooking] =
+			await Promise.all([
+				this.cityModel.findById(expectedPickupCityId).session(session).lean(),
+				this.cityModel.findById(selectedReturnCityId).session(session).lean(),
+				this.bookingModel
+					.findOne({
+						vehicle: input.vehicleId as any,
+						status: { $in: BLOCKING_STATUSES },
+						startDate: { $lt: end },
+						endDate: { $gt: start },
+					})
+					.session(session)
+					.lean(),
+				this.bookingModel
+					.findOne({
+						vehicle: input.vehicleId as any,
+						status: { $in: BLOCKING_STATUSES },
+						startDate: { $gte: end },
+					})
+					.sort({ startDate: 1 })
+					.session(session)
+					.lean(),
+			])
+
+		if (!returnCity) {
 			throw new NotFoundException('Return city not found')
 		}
 
-		const [overlappingBooking, nextBooking] = await Promise.all([
-			this.bookingModel
-				.findOne({
-					vehicle: vehicleId as any,
-					status: { $in: BLOCKING_STATUSES },
-					startDate: { $lt: end },
-					endDate: { $gt: start },
-				})
-				.session(session)
-				.lean(),
-			this.bookingModel
-				.findOne({
-					vehicle: vehicleId as any,
-					status: { $in: BLOCKING_STATUSES },
-					startDate: { $gte: end },
-				})
-				.sort({ startDate: 1 })
-				.session(session)
-				.lean(),
-		])
-
-		const rentalDays = Math.round((end.getTime() - start.getTime()) / 86400000)
-		const pricePerDay = Number(vehicle.pricePerDay ?? 0)
-		const rentalSubtotal = Number((pricePerDay * rentalDays).toFixed(2))
-		const isOneWay = selectedReturnCityId !== pickupCityId
-
-		const [pickupCity, returnCity, nextPickupCity] = await Promise.all([
-			this.cityModel.findById(pickupCityId).session(session).lean(),
-			this.cityModel.findById(selectedReturnCityId).session(session).lean(),
-			nextBooking
-				? this.cityModel
-						.findById(String(nextBooking.pickupCity))
-						.session(session)
-						.lean()
-				: Promise.resolve(null),
-		])
-
+		const isOneWay = selectedReturnCityId !== expectedPickupCityId
 		const routeFee = isOneWay
 			? await this.oneWayFeeModel
 					.findOne({
-						originCity: pickupCityId as any,
+						originCity: expectedPickupCityId as any,
 						destinationCity: selectedReturnCityId as any,
 					})
 					.session(session)
 					.lean()
 			: null
 
-		let error: string | null = null
+		const hoursUntilNextBooking = nextBooking
+			? (new Date(nextBooking.startDate).getTime() - end.getTime()) /
+				MS_PER_HOUR
+			: Infinity
+
+		const isReturnCityLocked =
+			Boolean(nextBooking) && hoursUntilNextBooking < TURNAROUND_BUFFER_HOURS
+
+		const effectiveReturnCityId = isReturnCityLocked
+			? String(nextBooking!.pickupCity)
+			: input.returnCity || expectedPickupCityId
+
+		let validationError: string | null = null
 
 		if (overlappingBooking) {
-			error =
+			validationError =
 				'Vehicle is already booked for one or more dates in the selected range.'
 		} else if (
-			nextBooking &&
-			String(nextBooking.pickupCity) !== selectedReturnCityId
+			isReturnCityLocked &&
+			String(nextBooking!.pickupCity) !== selectedReturnCityId
 		) {
-			error =
-				'The return city must match the pickup city of the next scheduled booking.'
+			validationError = `Return city is locked because the next booking starts within ${TURNAROUND_BUFFER_HOURS} hours.`
 		} else if (isOneWay && !routeFee) {
-			error = 'No one-way fee is configured for this route.'
+			validationError = 'No one-way fee is configured for this route.'
 		}
 
+		if (input.enforceStrictAvailability && validationError) {
+			throw new BadRequestException(validationError)
+		}
+
+		const rentalDays = Math.round(
+			(end.getTime() - start.getTime()) / MS_PER_DAY,
+		)
+		const pricePerDay = Number(vehicle.pricePerDay ?? 0)
+		const rentalSubtotal = Number((pricePerDay * rentalDays).toFixed(2))
 		const oneWayFee = routeFee?.fee ?? 0
 		const totalPrice = Number((rentalSubtotal + oneWayFee).toFixed(2))
 
 		return {
-			available: !error,
-			pickupCity: pickupCityId,
+			start,
+			end,
+			vehicle,
+			available: !validationError,
+			pickupCity: expectedPickupCityId,
 			pickupCityName: pickupCity?.name ?? 'Vehicle Location',
-			returnCity: selectedReturnCityId,
-			returnCityName: returnCity?.name ?? '',
+			returnCity: effectiveReturnCityId,
+			returnCityName: returnCity.name ?? '',
+			isReturnCityLocked,
 			rentalDays,
 			pricePerDay,
 			rentalSubtotal,
 			isOneWay,
 			oneWayFee,
 			totalPrice,
-			nextBooking: nextBooking
-				? {
-						startDate: nextBooking.startDate,
-						pickupCity: String(nextBooking.pickupCity),
-						pickupCityName: nextPickupCity?.name ?? 'Unknown city',
-					}
-				: null,
-			error,
+			error: validationError,
 		}
 	}
 
@@ -220,9 +256,37 @@ export class BookingsService {
 		const session = await this.connection.startSession()
 		try {
 			let quote: any
-			await session.withTransaction(async () => {
-				quote = await this.getQuoteData(input, session)
-			})
+			await session.withTransaction(
+				async () => {
+					const calculated = await this.validateAndCalculateBooking(
+						{
+							...input,
+							enforceStrictAvailability: false,
+						},
+						session,
+					)
+
+					quote = {
+						available: calculated.available,
+						pickupCity: calculated.pickupCity,
+						pickupCityName: calculated.pickupCityName,
+						returnCity: calculated.returnCity,
+						returnCityName: calculated.returnCityName,
+						isReturnCityLocked: calculated.isReturnCityLocked,
+						rentalDays: calculated.rentalDays,
+						pricePerDay: calculated.pricePerDay,
+						rentalSubtotal: calculated.rentalSubtotal,
+						isOneWay: calculated.isOneWay,
+						oneWayFee: calculated.oneWayFee,
+						totalPrice: calculated.totalPrice,
+						error: calculated.error,
+					}
+				},
+				{
+					readConcern: { level: 'majority' },
+					writeConcern: { w: 'majority' },
+				},
+			)
 			return quote
 		} finally {
 			await session.endSession()
@@ -233,137 +297,62 @@ export class BookingsService {
 		createBookingDto: CreateBookingDto,
 		userId: string,
 	): Promise<Booking> {
-		const {
-			vehicleId,
-			startDate,
-			endDate,
-			pickupCity,
-			returnCity,
-			phoneNumber,
-		} = createBookingDto
-
-		const start = this.normalizeStartDate(startDate)
-		const end = this.normalizeEndDate(endDate)
-		const today = new Date()
-		today.setUTCHours(0, 0, 0, 0)
-
-		if (start < today) {
-			throw new BadRequestException('Start date cannot be in the past')
-		}
-
-		if (start >= end) {
-			throw new BadRequestException(
-				'End date must be on or after the start date',
-			)
-		}
-
 		const session = await this.connection.startSession()
 		try {
 			let createdBooking!: Booking
 
-			await session.withTransaction(async () => {
-				const vehicle = await this.vehicleModel
-					.findOne<VehicleDocument>({ _id: vehicleId as any, isDeleted: false })
-					.session(session)
+			await session.withTransaction(
+				async () => {
+					const user = await this.userModel.findById(userId).session(session)
+					if (!user) {
+						throw new NotFoundException('User not found')
+					}
 
-				if (!vehicle || !vehicle.isAvailable) {
-					throw new NotFoundException(
-						`Vehicle with ID ${vehicleId} not found or unavailable for rental`,
+					const activeBookingsCount = await this.bookingModel
+						.countDocuments({
+							user: userId,
+							status: { $in: BLOCKING_STATUSES },
+						})
+						.session(session)
+
+					if (activeBookingsCount >= MAX_ACTIVE_BOOKINGS) {
+						throw new BadRequestException(
+							`You cannot have more than ${MAX_ACTIVE_BOOKINGS} active or pending bookings at the same time.`,
+						)
+					}
+
+					const calculated = await this.validateAndCalculateBooking(
+						{
+							vehicleId: createBookingDto.vehicleId,
+							startDate: createBookingDto.startDate,
+							endDate: createBookingDto.endDate,
+							pickupCity: createBookingDto.pickupCity,
+							returnCity: createBookingDto.returnCity,
+							enforceStrictAvailability: true,
+						},
+						session,
 					)
-				}
 
-				const [returnCityExists, user] = await Promise.all([
-					this.cityModel.exists({ _id: returnCity as any }).session(session),
-					this.userModel.findById(userId).session(session),
-				])
-
-				if (!returnCityExists)
-					throw new NotFoundException('Return city not found')
-				if (!user) throw new NotFoundException('User not found')
-
-				const overlappingBooking = await this.bookingModel
-					.findOne({
-						vehicle: vehicleId as any,
-						status: { $in: BLOCKING_STATUSES },
-						startDate: { $lt: end },
-						endDate: { $gt: start },
+					const newBooking = new this.bookingModel({
+						user: userId,
+						vehicle: createBookingDto.vehicleId,
+						startDate: calculated.start,
+						endDate: calculated.end,
+						pickupCity: calculated.pickupCity,
+						returnCity: calculated.returnCity,
+						totalPrice: calculated.totalPrice,
+						oneWayFee: calculated.oneWayFee,
+						phoneNumber: createBookingDto.phoneNumber,
+						status: BookingStatus.PENDING,
 					})
-					.session(session)
 
-				if (overlappingBooking) {
-					throw new BadRequestException(
-						'Vehicle is already booked for one or more dates in the selected range',
-					)
-				}
-
-				const expectedPickupCity = await this.resolveExpectedPickupCity(
-					vehicle,
-					start,
-					session,
-				)
-
-				if (pickupCity !== expectedPickupCity) {
-					throw new BadRequestException(
-						'Pickup city must match the vehicle location on the start date',
-					)
-				}
-
-				const nextBooking = await this.bookingModel
-					.findOne({
-						vehicle: vehicleId as any,
-						status: { $in: BLOCKING_STATUSES },
-						startDate: { $gte: end },
-					})
-					.sort({ startDate: 1 })
-					.session(session)
-					.lean()
-
-				if (nextBooking && String(nextBooking.pickupCity) !== returnCity) {
-					throw new BadRequestException(
-						'Return city conflicts with a subsequent scheduled booking for this vehicle',
-					)
-				}
-
-				const rentalDays = Math.round(
-					(end.getTime() - start.getTime()) / 86400000,
-				)
-				const isOneWayRental = returnCity !== expectedPickupCity
-				const routeFee = isOneWayRental
-					? await this.oneWayFeeModel
-							.findOne({
-								originCity: expectedPickupCity as any,
-								destinationCity: returnCity as any,
-							})
-							.session(session)
-							.lean()
-					: null
-
-				if (isOneWayRental && !routeFee) {
-					throw new BadRequestException(
-						'No one-way fee is configured for this route',
-					)
-				}
-
-				const oneWayFee = routeFee?.fee ?? 0
-				const totalPrice = Number(
-					(vehicle.pricePerDay * rentalDays + oneWayFee).toFixed(2),
-				)
-
-				const newBooking = new this.bookingModel({
-					user: userId,
-					vehicle: vehicleId,
-					startDate: start,
-					endDate: end,
-					pickupCity: expectedPickupCity,
-					returnCity,
-					totalPrice,
-					oneWayFee,
-					phoneNumber,
-					status: BookingStatus.PENDING,
-				})
-
-				createdBooking = await newBooking.save({ session })
-			})
+					createdBooking = await newBooking.save({ session })
+				},
+				{
+					readConcern: { level: 'majority' },
+					writeConcern: { w: 'majority' },
+				},
+			)
 
 			return createdBooking
 		} finally {
@@ -402,62 +391,130 @@ export class BookingsService {
 		id: string,
 		updateBookingStatusDto: UpdateBookingStatusDto,
 	): Promise<Booking> {
-		const booking = await this.bookingModel.findById(id)
-		if (!booking) throw new NotFoundException(`Booking with ID ${id} not found`)
+		const session = await this.connection.startSession()
+		try {
+			let updatedBooking!: Booking
 
-		const nextStatus = updateBookingStatusDto.status
-		if (booking.status === nextStatus) return booking
+			await session.withTransaction(
+				async () => {
+					const booking = await this.bookingModel.findById(id).session(session)
+					if (!booking) {
+						throw new NotFoundException(`Booking with ID ${id} not found`)
+					}
 
-		const allowed = ALLOWED_TRANSITIONS[booking.status] ?? []
-		if (!allowed.includes(nextStatus)) {
-			throw new BadRequestException(
-				`Cannot transition booking from ${booking.status} to ${nextStatus}`,
+					const nextStatus = updateBookingStatusDto.status
+					if (booking.status === nextStatus) {
+						updatedBooking = booking
+						return
+					}
+
+					const allowed = ALLOWED_TRANSITIONS[booking.status] ?? []
+					if (!allowed.includes(nextStatus)) {
+						throw new BadRequestException(
+							`Cannot transition booking from ${booking.status} to ${nextStatus}`,
+						)
+					}
+
+					if (nextStatus === BookingStatus.COMPLETED) {
+						const today = new Date()
+						today.setUTCHours(0, 0, 0, 0)
+						if (today < booking.endDate) {
+							throw new BadRequestException(
+								'Booking cannot be completed before its end date',
+							)
+						}
+
+						if (String(booking.pickupCity) !== String(booking.returnCity)) {
+							const vehicle = await this.vehicleModel.findOneAndUpdate(
+								{ _id: booking.vehicle as any, isDeleted: false },
+								{ city: booking.returnCity },
+								{ session, returnDocument: 'after' },
+							)
+							if (!vehicle) {
+								throw new NotFoundException('Vehicle not found')
+							}
+						}
+					}
+
+					booking.status = nextStatus
+					updatedBooking = await booking.save({ session })
+				},
+				{
+					readConcern: { level: 'majority' },
+					writeConcern: { w: 'majority' },
+				},
 			)
+
+			return updatedBooking
+		} finally {
+			await session.endSession()
 		}
-
-		if (nextStatus === BookingStatus.COMPLETED) {
-			const today = new Date()
-			today.setUTCHours(0, 0, 0, 0)
-			if (today < booking.endDate) {
-				throw new BadRequestException(
-					'Booking cannot be completed before its end date',
-				)
-			}
-
-			if (String(booking.pickupCity) !== String(booking.returnCity)) {
-				const vehicle = await this.vehicleModel.findOne<VehicleDocument>({
-					_id: booking.vehicle as any,
-					isDeleted: false,
-				})
-				if (!vehicle) throw new NotFoundException('Vehicle not found')
-				vehicle.city = booking.returnCity
-				await vehicle.save()
-			}
-		}
-
-		booking.status = nextStatus
-		return booking.save()
 	}
 
 	async cancelBooking(id: string, userId: string): Promise<Booking> {
-		const booking = await this.bookingModel.findById(id)
-		if (!booking) throw new NotFoundException(`Booking with ID ${id} not found`)
+		const session = await this.connection.startSession()
+		try {
+			let updatedBooking!: Booking
 
-		if (String(booking.user) !== String(userId)) {
-			throw new ForbiddenException('You can only cancel your own bookings')
-		}
+			await session.withTransaction(
+				async () => {
+					const booking = await this.bookingModel.findById(id).session(session)
+					if (!booking) {
+						throw new NotFoundException(`Booking with ID ${id} not found`)
+					}
 
-		if (
-			booking.status !== BookingStatus.PENDING &&
-			booking.status !== BookingStatus.CONFIRMED
-		) {
-			throw new BadRequestException(
-				'Cannot cancel an active, completed, or already cancelled booking',
+					if (String(booking.user) !== String(userId)) {
+						throw new ForbiddenException(
+							'You can only cancel your own bookings',
+						)
+					}
+
+					if (
+						booking.status !== BookingStatus.PENDING &&
+						booking.status !== BookingStatus.CONFIRMED
+					) {
+						throw new BadRequestException(
+							'Cannot cancel an active, completed, or already cancelled booking',
+						)
+					}
+
+					const now = new Date()
+					const startDate = new Date(booking.startDate)
+					const hoursUntilStart =
+						(startDate.getTime() - now.getTime()) / MS_PER_HOUR
+
+					let cancellationFee = 0
+
+					if (hoursUntilStart > 168) {
+						cancellationFee = 0
+					} else if (hoursUntilStart >= 48 && hoursUntilStart <= 168) {
+						cancellationFee = Number((booking.totalPrice * 0.25).toFixed(2))
+					} else {
+						const vehicle = await this.vehicleModel
+							.findById(booking.vehicle)
+							.session(session)
+							.lean()
+						const oneDayCharge = Number(vehicle?.pricePerDay ?? 0)
+						const calculatedFee = booking.totalPrice * 0.5
+						cancellationFee = Number(
+							Math.max(calculatedFee, oneDayCharge).toFixed(2),
+						)
+					}
+
+					booking.cancellationFee = cancellationFee
+					booking.status = BookingStatus.CANCELLED
+					updatedBooking = await booking.save({ session })
+				},
+				{
+					readConcern: { level: 'majority' },
+					writeConcern: { w: 'majority' },
+				},
 			)
-		}
 
-		booking.status = BookingStatus.CANCELLED
-		return booking.save()
+			return updatedBooking
+		} finally {
+			await session.endSession()
+		}
 	}
 
 	async deleteBooking(id: string): Promise<{ message: string }> {

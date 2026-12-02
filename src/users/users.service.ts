@@ -12,6 +12,7 @@ import { existsSync, mkdirSync } from 'fs'
 import * as fs from 'fs/promises'
 import { Model } from 'mongoose'
 import { extname, join } from 'path'
+import { cropImageToAspectRatio } from '../common/utils/image-processor.util'
 import { CreateUserDto } from './dto/create-user.dto'
 import { UpdateUserDto } from './dto/update-user.dto'
 import { User, UserDocument } from './user.schema'
@@ -35,12 +36,17 @@ export class UsersService {
 
 	private readonly uploadPath = join(process.cwd(), 'public', 'users')
 
-	private async saveFile(file: Express.Multer.File) {
-		if (!existsSync(this.uploadPath))
+	private async saveFile(file: Express.Multer.File): Promise<string> {
+		if (!existsSync(this.uploadPath)) {
 			mkdirSync(this.uploadPath, { recursive: true })
+		}
+
+		const croppedBuffer = await cropImageToAspectRatio(file.buffer, 1 / 1)
+
 		const filename = `${randomUUID()}${extname(file.originalname)}`
 		const filepath = join(this.uploadPath, filename)
-		await fs.writeFile(filepath, file.buffer)
+		await fs.writeFile(filepath, croppedBuffer)
+
 		return `/users/${filename}`
 	}
 

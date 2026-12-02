@@ -17,12 +17,20 @@ import {
 	ApiResponse,
 	ApiTags,
 } from '@nestjs/swagger'
+import { Request } from 'express'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
 import { Roles } from '../auth/roles.decorator'
 import { RolesGuard } from '../auth/roles.guard'
 import { BookingsService } from './bookings.service'
 import { CreateBookingDto } from './dto/create-booking.dto'
 import { UpdateBookingStatusDto } from './dto/update-booking-status.dto'
+
+export interface AuthenticatedRequest extends Request {
+	user: {
+		_id: string
+		role: string
+	}
+}
 
 @ApiTags('Bookings')
 @ApiBearerAuth()
@@ -36,11 +44,12 @@ export class BookingsController {
 	@ApiResponse({ status: 201, description: 'Booking successfully created.' })
 	@ApiResponse({
 		status: 400,
-		description: 'Vehicle is already booked or invalid range.',
+		description:
+			'Vehicle is already booked, invalid range, or active booking limit reached.',
 	})
 	async createBooking(
 		@Body() createBookingDto: CreateBookingDto,
-		@Req() req: any,
+		@Req() req: AuthenticatedRequest,
 	) {
 		return this.bookingsService.create(createBookingDto, req.user._id)
 	}
@@ -65,7 +74,7 @@ export class BookingsController {
 	@Get('my')
 	@ApiOperation({ summary: 'Get current user bookings' })
 	@ApiResponse({ status: 200, description: 'Bookings list retrieved.' })
-	async getMyBookings(@Req() req: any) {
+	async getMyBookings(@Req() req: AuthenticatedRequest) {
 		return this.bookingsService.getUserBookings(req.user._id)
 	}
 
@@ -95,7 +104,7 @@ export class BookingsController {
 	@ApiResponse({ status: 200, description: 'Booking successfully cancelled.' })
 	async cancelBooking(
 		@Param('id', new ParseUUIDPipe()) id: string,
-		@Req() req: any,
+		@Req() req: AuthenticatedRequest,
 	) {
 		return this.bookingsService.cancelBooking(id, req.user._id)
 	}

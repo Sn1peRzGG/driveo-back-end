@@ -17,6 +17,7 @@ import {
 	ApiResponse,
 	ApiTags,
 } from '@nestjs/swagger'
+import { Throttle } from '@nestjs/throttler'
 import type { Request, Response } from 'express'
 import {
 	jwtCookieClearOptions,
@@ -27,6 +28,7 @@ import { UsersService } from '../users/users.service'
 import { AuthService } from './auth.service'
 import { LoginDto } from './dto/login.dto'
 import { JwtAuthGuard } from './jwt-auth.guard'
+import { LoginThrottlerGuard } from './login-throttler.guard'
 
 interface UserPayload {
 	_id: string
@@ -46,10 +48,13 @@ export class AuthController {
 		private readonly usersService: UsersService,
 	) {}
 
+	@UseGuards(LoginThrottlerGuard)
+	@Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 attempts / 15 mins
 	@Post('login')
 	@ApiOperation({ summary: 'Authenticate user and set JWT cookie' })
 	@ApiResponse({ status: 201, description: 'Successfully logged in.' })
 	@ApiResponse({ status: 401, description: 'Invalid credentials.' })
+	@ApiResponse({ status: 429, description: 'Too many login attempts.' })
 	async login(
 		@Body() loginDto: LoginDto,
 		@Res({ passthrough: true }) res: Response,

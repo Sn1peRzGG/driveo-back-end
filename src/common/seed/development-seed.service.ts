@@ -35,12 +35,12 @@ export class DevelopmentSeedService implements OnApplicationBootstrap {
 		const berlin = await this.cityModel.findOneAndUpdate(
 			{ name: 'Berlin' },
 			{ $setOnInsert: { name: 'Berlin' } },
-			{ new: true, upsert: true },
+			{ returnDocument: 'after', upsert: true },
 		)
 		const stuttgart = await this.cityModel.findOneAndUpdate(
 			{ name: 'Stuttgart' },
 			{ $setOnInsert: { name: 'Stuttgart' } },
-			{ new: true, upsert: true },
+			{ returnDocument: 'after', upsert: true },
 		)
 		const sedan = await this.categoryModel.findOneAndUpdate(
 			{ name: 'Sedan' },
@@ -51,7 +51,7 @@ export class DevelopmentSeedService implements OnApplicationBootstrap {
 					count: 0,
 				},
 			},
-			{ new: true, upsert: true },
+			{ returnDocument: 'after', upsert: true },
 		)
 
 		await this.oneWayFeeModel.findOneAndUpdate(

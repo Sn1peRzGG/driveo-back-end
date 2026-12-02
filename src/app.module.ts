@@ -1,28 +1,37 @@
 import { Module } from '@nestjs/common'
 import { ConfigModule, ConfigService } from '@nestjs/config'
+import { APP_GUARD } from '@nestjs/core'
 import { MongooseModule } from '@nestjs/mongoose'
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler'
 import { AuthModule } from './auth/auth.module'
 import { BookingsModule } from './bookings/bookings.module'
+import { BrandsModule } from './brands/brands.module'
 import { CategoriesModule } from './categories/categories.module'
 import { Category, CategorySchema } from './categories/category.schema'
 import { CitiesModule } from './cities/cities.module'
 import { City, CitySchema } from './cities/city.schema'
 import { DevelopmentSeedService } from './common/seed/development-seed.service'
 import { ContactsModule } from './contacts/contacts.module'
+import { ModelsModule } from './models/models.module'
 import { OneWayFee, OneWayFeeSchema } from './one-way-fees/one-way-fee.schema'
 import { OneWayFeesModule } from './one-way-fees/one-way-fees.module'
 import { User, UserSchema } from './users/user.schema'
 import { UsersModule } from './users/users.module'
 import { Vehicle, VehicleSchema } from './vehicles/vehicle.schema'
 import { VehiclesModule } from './vehicles/vehicles.module'
-import { BrandsModule } from './brands/brands.module'
-import { ModelsModule } from './models/models.module'
 
 @Module({
 	imports: [
 		ConfigModule.forRoot({
 			isGlobal: true,
 		}),
+		ThrottlerModule.forRoot([
+			{
+				name: 'default',
+				ttl: 60000, // 60 seconds
+				limit: 100,
+			},
+		]),
 		MongooseModule.forRootAsync({
 			imports: [ConfigModule],
 			inject: [ConfigService],
@@ -48,6 +57,12 @@ import { ModelsModule } from './models/models.module'
 		BrandsModule,
 		ModelsModule,
 	],
-	providers: [DevelopmentSeedService],
+	providers: [
+		DevelopmentSeedService,
+		{
+			provide: APP_GUARD,
+			useClass: ThrottlerGuard,
+		},
+	],
 })
 export class AppModule {}
