@@ -15,6 +15,7 @@ import { ContactsModule } from './contacts/contacts.module'
 import { ModelsModule } from './models/models.module'
 import { OneWayFee, OneWayFeeSchema } from './one-way-fees/one-way-fee.schema'
 import { OneWayFeesModule } from './one-way-fees/one-way-fees.module'
+import { PromoCodesModule } from './promo-codes/promocodes.module'
 import { User, UserSchema } from './users/user.schema'
 import { UsersModule } from './users/users.module'
 import { Vehicle, VehicleSchema } from './vehicles/vehicle.schema'
@@ -28,7 +29,7 @@ import { VehiclesModule } from './vehicles/vehicles.module'
 		ThrottlerModule.forRoot([
 			{
 				name: 'default',
-				ttl: 60000, // 60 seconds
+				ttl: 60000,
 				limit: 100,
 			},
 		]),
@@ -53,6 +54,7 @@ import { VehiclesModule } from './vehicles/vehicles.module'
 		OneWayFeesModule,
 		VehiclesModule,
 		BookingsModule,
+		PromoCodesModule,
 		ContactsModule,
 		BrandsModule,
 		ModelsModule,

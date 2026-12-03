@@ -142,6 +142,17 @@ export class BookingsController {
 		return this.bookingsService.cancelBooking(id, req.user._id)
 	}
 
+	@Patch(':id/apply-promo')
+	@ApiOperation({ summary: 'Apply or remove promo code for pending booking' })
+	@ApiResponse({ status: 200, description: 'Promo code updated.' })
+	async applyPromo(
+		@Param('id', new ParseUUIDPipe()) id: string,
+		@Body() dto: { promoCode?: string },
+		@Req() req: AuthenticatedRequest,
+	) {
+		return this.bookingsService.applyPromo(id, dto.promoCode, req.user._id)
+	}
+
 	@Delete(':id')
 	@UseGuards(RolesGuard)
 	@Roles('ADMIN')

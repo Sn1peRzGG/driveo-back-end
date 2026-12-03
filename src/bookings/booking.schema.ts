@@ -63,6 +63,19 @@ export class Booking {
 	oneWayFee!: number
 
 	@Prop({
+		type: String,
+		ref: 'PromoCode',
+	})
+	promoCode?: string
+
+	@Prop({
+		required: true,
+		min: 0,
+		default: 0,
+	})
+	discountAmount!: number
+
+	@Prop({
 		required: true,
 		min: 0,
 		default: 0,

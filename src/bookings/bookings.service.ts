@@ -11,6 +11,11 @@ import {
 	OneWayFee,
 	OneWayFeeDocument,
 } from '../one-way-fees/one-way-fee.schema'
+import {
+	PromoCode,
+	PromoCodeDocument,
+	PromoCodeType,
+} from '../promo-codes/promo-code.schema'
 import { User, UserDocument } from '../users/user.schema'
 import { Vehicle, VehicleDocument } from '../vehicles/vehicle.schema'
 import { Booking, BookingDocument, BookingStatus } from './booking.schema'
@@ -21,6 +26,9 @@ const MS_PER_HOUR = 60 * 60 * 1000
 const MS_PER_DAY = 24 * MS_PER_HOUR
 const TURNAROUND_BUFFER_HOURS = 48
 const MAX_ACTIVE_BOOKINGS = 5
+const MAX_BOOKING_DURATION_DAYS = Number(
+	process.env.MAX_BOOKING_DURATION_DAYS ?? 90,
+)
 
 const BLOCKING_STATUSES = [
 	BookingStatus.PENDING,
@@ -41,6 +49,7 @@ interface BookingQuoteInput {
 	startDate: string
 	endDate: string
 	returnCity?: string
+	promoCode?: string
 }
 
 interface BookingCalculationInput {
@@ -49,6 +58,7 @@ interface BookingCalculationInput {
 	endDate: string
 	pickupCity?: string
 	returnCity?: string
+	promoCode?: string
 	enforceStrictAvailability?: boolean
 }
 
@@ -62,6 +72,8 @@ export class BookingsService {
 		@InjectModel(City.name) private cityModel: Model<CityDocument>,
 		@InjectModel(OneWayFee.name)
 		private oneWayFeeModel: Model<OneWayFeeDocument>,
+		@InjectModel(PromoCode.name)
+		private promoCodeModel: Model<PromoCodeDocument>,
 	) {}
 
 	private normalizeStartDate(dateString: string): Date {
@@ -128,6 +140,16 @@ export class BookingsService {
 		if (start >= end) {
 			throw new BadRequestException(
 				'End date must be on or after the start date',
+			)
+		}
+
+		const rentalDays = Math.round(
+			(end.getTime() - start.getTime()) / MS_PER_DAY,
+		)
+
+		if (rentalDays > MAX_BOOKING_DURATION_DAYS) {
+			throw new BadRequestException(
+				`Booking duration cannot exceed ${MAX_BOOKING_DURATION_DAYS} days`,
 			)
 		}
 
@@ -220,17 +242,57 @@ export class BookingsService {
 			validationError = 'No one-way fee is configured for this route.'
 		}
 
+		let promoCodeDoc: PromoCodeDocument | null = null
+		let discountAmount = 0
+
+		if (input.promoCode) {
+			promoCodeDoc = await this.promoCodeModel
+				.findOne({ code: input.promoCode.toUpperCase() })
+				.session(session)
+
+			if (!promoCodeDoc) {
+				throw new BadRequestException('Invalid promo code')
+			}
+
+			const now = new Date()
+			if (now < promoCodeDoc.startDate || now > promoCodeDoc.endDate) {
+				throw new BadRequestException('Promo code is expired or not active yet')
+			}
+
+			if (
+				promoCodeDoc.usageLimit > 0 &&
+				promoCodeDoc.usageCount >= promoCodeDoc.usageLimit
+			) {
+				throw new BadRequestException('Promo code usage limit has been reached')
+			}
+
+			if (
+				promoCodeDoc.type === PromoCodeType.PER_VEHICLE &&
+				String(promoCodeDoc.vehicle) !== String(vehicle._id)
+			) {
+				throw new BadRequestException(
+					'This promo code is not valid for this vehicle',
+				)
+			}
+		}
+
 		if (input.enforceStrictAvailability && validationError) {
 			throw new BadRequestException(validationError)
 		}
 
-		const rentalDays = Math.round(
-			(end.getTime() - start.getTime()) / MS_PER_DAY,
-		)
 		const pricePerDay = Number(vehicle.pricePerDay ?? 0)
 		const rentalSubtotal = Number((pricePerDay * rentalDays).toFixed(2))
+
+		if (promoCodeDoc) {
+			discountAmount = Number(
+				((rentalSubtotal * promoCodeDoc.discountPercentage) / 100).toFixed(2),
+			)
+		}
+
 		const oneWayFee = routeFee?.fee ?? 0
-		const totalPrice = Number((rentalSubtotal + oneWayFee).toFixed(2))
+		const totalPrice = Number(
+			(rentalSubtotal - discountAmount + oneWayFee).toFixed(2),
+		)
 
 		return {
 			start,
@@ -247,6 +309,8 @@ export class BookingsService {
 			rentalSubtotal,
 			isOneWay,
 			oneWayFee,
+			promoCodeId: promoCodeDoc?._id,
+			discountAmount,
 			totalPrice,
 			error: validationError,
 		}
@@ -278,6 +342,7 @@ export class BookingsService {
 						rentalSubtotal: calculated.rentalSubtotal,
 						isOneWay: calculated.isOneWay,
 						oneWayFee: calculated.oneWayFee,
+						discountAmount: calculated.discountAmount,
 						totalPrice: calculated.totalPrice,
 						error: calculated.error,
 					}
@@ -294,7 +359,7 @@ export class BookingsService {
 	}
 
 	async create(
-		createBookingDto: CreateBookingDto,
+		createBookingDto: CreateBookingDto & { promoCode?: string },
 		userId: string,
 	): Promise<Booking> {
 		const session = await this.connection.startSession()
@@ -328,10 +393,19 @@ export class BookingsService {
 							endDate: createBookingDto.endDate,
 							pickupCity: createBookingDto.pickupCity,
 							returnCity: createBookingDto.returnCity,
+							promoCode: createBookingDto.promoCode,
 							enforceStrictAvailability: true,
 						},
 						session,
 					)
+
+					if (calculated.promoCodeId) {
+						await this.promoCodeModel.updateOne(
+							{ _id: calculated.promoCodeId },
+							{ $inc: { usageCount: 1 } },
+							{ session },
+						)
+					}
 
 					const newBooking = new this.bookingModel({
 						user: userId,
@@ -342,6 +416,8 @@ export class BookingsService {
 						returnCity: calculated.returnCity,
 						totalPrice: calculated.totalPrice,
 						oneWayFee: calculated.oneWayFee,
+						promoCode: calculated.promoCodeId,
+						discountAmount: calculated.discountAmount,
 						phoneNumber: createBookingDto.phoneNumber,
 						status: BookingStatus.PENDING,
 					})
@@ -373,6 +449,7 @@ export class BookingsService {
 			})
 			.populate('pickupCity')
 			.populate('returnCity')
+			.populate('promoCode')
 			.exec()
 
 		if (!booking) {
@@ -440,6 +517,7 @@ export class BookingsService {
 			})
 			.populate('pickupCity')
 			.populate('returnCity')
+			.populate('promoCode')
 			.sort({ createdAt: -1 })
 			.exec()
 	}
@@ -454,6 +532,7 @@ export class BookingsService {
 			})
 			.populate('pickupCity')
 			.populate('returnCity')
+			.populate('promoCode')
 			.sort({ createdAt: -1 })
 			.exec()
 	}
@@ -581,6 +660,119 @@ export class BookingsService {
 						booking.cancellationFeePaid = true
 						booking.status = BookingStatus.CANCELLED
 					}
+
+					updatedBooking = await booking.save({ session })
+				},
+				{
+					readConcern: { level: 'majority' },
+					writeConcern: { w: 'majority' },
+				},
+			)
+
+			return updatedBooking
+		} finally {
+			await session.endSession()
+		}
+	}
+
+	async applyPromo(
+		id: string,
+		promoCodeString?: string,
+		userId?: string,
+	): Promise<Booking> {
+		const session = await this.connection.startSession()
+		try {
+			let updatedBooking!: Booking
+
+			await session.withTransaction(
+				async () => {
+					const booking = await this.bookingModel.findById(id).session(session)
+					if (!booking) {
+						throw new NotFoundException(`Booking with ID ${id} not found`)
+					}
+
+					if (userId && String(booking.user) !== String(userId)) {
+						throw new ForbiddenException(
+							'You can only modify your own bookings',
+						)
+					}
+
+					if (booking.status !== BookingStatus.PENDING) {
+						throw new BadRequestException(
+							'Promo code can only be modified for pending bookings',
+						)
+					}
+
+					const vehicle = await this.vehicleModel
+						.findById(booking.vehicle)
+						.session(session)
+					if (!vehicle) {
+						throw new NotFoundException('Vehicle not found')
+					}
+
+					let promoCodeDoc: PromoCodeDocument | null = null
+					let discountAmount = 0
+
+					if (promoCodeString) {
+						promoCodeDoc = await this.promoCodeModel
+							.findOne({ code: promoCodeString.toUpperCase() })
+							.session(session)
+
+						if (!promoCodeDoc) {
+							throw new BadRequestException('Invalid promo code')
+						}
+
+						const now = new Date()
+						if (now < promoCodeDoc.startDate || now > promoCodeDoc.endDate) {
+							throw new BadRequestException(
+								'Promo code is expired or not active yet',
+							)
+						}
+
+						if (
+							promoCodeDoc.usageLimit > 0 &&
+							promoCodeDoc.usageCount >= promoCodeDoc.usageLimit
+						) {
+							throw new BadRequestException(
+								'Promo code usage limit has been reached',
+							)
+						}
+
+						if (
+							promoCodeDoc.type === PromoCodeType.PER_VEHICLE &&
+							String(promoCodeDoc.vehicle) !== String(vehicle._id)
+						) {
+							throw new BadRequestException(
+								'This promo code is not valid for this vehicle',
+							)
+						}
+					}
+
+					const rentalDays = Math.round(
+						(new Date(booking.endDate).getTime() -
+							new Date(booking.startDate).getTime()) /
+							MS_PER_DAY,
+					)
+					const pricePerDay = Number(vehicle.pricePerDay ?? 0)
+					const rentalSubtotal = Number((pricePerDay * rentalDays).toFixed(2))
+
+					if (promoCodeDoc) {
+						discountAmount = Number(
+							(
+								(rentalSubtotal * promoCodeDoc.discountPercentage) /
+								100
+							).toFixed(2),
+						)
+					}
+
+					const oneWayFee = Number(booking.oneWayFee ?? 0)
+					const totalPrice = Number(
+						(rentalSubtotal - discountAmount + oneWayFee).toFixed(2),
+					)
+
+					booking.promoCode = promoCodeDoc ? promoCodeDoc._id : undefined
+					booking.discountAmount = discountAmount
+					booking.totalPrice = totalPrice
 
 					updatedBooking = await booking.save({ session })
 				},

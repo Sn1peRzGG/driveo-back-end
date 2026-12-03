@@ -1,7 +1,8 @@
-import { ApiProperty } from '@nestjs/swagger'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import {
 	IsDateString,
 	IsNotEmpty,
+	IsOptional,
 	IsString,
 	Matches,
 	MaxLength,
@@ -54,6 +55,15 @@ export class CreateBookingDto {
 	@IsNotEmpty()
 	@MaxLength(255)
 	returnCity!: string
+
+	@ApiPropertyOptional({
+		example: 'SUMMER2026',
+		description: 'Optional promo code',
+	})
+	@IsOptional()
+	@IsString()
+	@MaxLength(50)
+	promoCode?: string
 
 	@ApiProperty({
 		example: '+491711234567',
