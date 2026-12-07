@@ -4,11 +4,14 @@ import { CreateUserDto } from './create-user.dto'
 
 export class UpdateUserDto extends PartialType(CreateUserDto) {
 	@ApiPropertyOptional({
-		enum: ['USER', 'ADMIN', 'OWNER'],
+		enum: ['USER', 'ADMIN', 'FLEET_ADMIN', 'SYSADMIN', 'OWNER'],
 		example: 'ADMIN',
 		description: 'User role',
 	})
 	@IsOptional()
-	@IsEnum(['USER', 'ADMIN', 'OWNER'])
+	@IsEnum(['USER', 'ADMIN', 'FLEET_ADMIN', 'SYSADMIN', 'OWNER'], {
+		message:
+			'role must be one of the following values: USER, ADMIN, FLEET_ADMIN, SYSADMIN, OWNER',
+	})
 	role?: string
 }

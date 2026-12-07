@@ -22,20 +22,21 @@ import {
 	ApiTags,
 } from '@nestjs/swagger'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
-import { Roles } from '../auth/roles.decorator'
-import { RolesGuard } from '../auth/roles.guard'
+import { PoliciesGuard } from '../auth/policies.guard'
 import { multerImageOptions } from '../common/config/multer.config'
 import { CategoriesService } from './categories.service'
 import { CreateCategoryDto } from './dto/create-category.dto'
 import { UpdateCategoryDto } from './dto/update-category.dto'
+import { CheckPolicies } from '../auth/check-policies.decorator'
+import { Action } from '../auth/casl-ability.factory'
 
 @ApiTags('Categories')
 @Controller('categories')
 export class CategoriesController {
 	constructor(private readonly categoriesService: CategoriesService) {}
 
-	@UseGuards(JwtAuthGuard, RolesGuard)
-	@Roles('FLEET_ADMIN')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Create, 'Category'))
 	@ApiBearerAuth()
 	@Post()
 	@HttpCode(HttpStatus.CREATED)
@@ -77,8 +78,8 @@ export class CategoriesController {
 		return this.categoriesService.findOne(id)
 	}
 
-	@UseGuards(JwtAuthGuard, RolesGuard)
-	@Roles('FLEET_ADMIN')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Update, 'Category'))
 	@ApiBearerAuth()
 	@Patch(':id')
 	@UseInterceptors(FileInterceptor('file', multerImageOptions))
@@ -94,8 +95,8 @@ export class CategoriesController {
 		return this.categoriesService.update(id, dto, file)
 	}
 
-	@UseGuards(JwtAuthGuard, RolesGuard)
-	@Roles('FLEET_ADMIN')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Delete, 'Category'))
 	@ApiBearerAuth()
 	@Delete(':id')
 	@ApiOperation({ summary: 'Delete category by ID (Fleet admin and higher)' })

@@ -6,13 +6,13 @@ import {
 } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Model } from 'mongoose'
+import { CreatePromoCodeDto } from './dto/create-promo-code.dto'
+import { UpdatePromoCodeDto } from './dto/update-promo-code.dto'
 import {
 	PromoCode,
 	PromoCodeDocument,
 	PromoCodeType,
 } from './promo-code.schema'
-import { CreatePromoCodeDto } from './dto/create-promo-code.dto'
-import { UpdatePromoCodeDto } from './dto/update-promo-code.dto'
 
 @Injectable()
 export class PromoCodesService {
@@ -48,7 +48,10 @@ export class PromoCodesService {
 	async findAll(): Promise<PromoCode[]> {
 		return this.promoCodeModel
 			.find()
-			.populate('vehicle')
+			.populate({
+				path: 'vehicle',
+				populate: [{ path: 'brand' }, { path: 'model' }],
+			})
 			.sort({ createdAt: -1 })
 			.exec()
 	}
@@ -56,7 +59,10 @@ export class PromoCodesService {
 	async findById(id: string): Promise<PromoCode> {
 		const promoCode = await this.promoCodeModel
 			.findById(id)
-			.populate('vehicle')
+			.populate({
+				path: 'vehicle',
+				populate: [{ path: 'brand' }, { path: 'model' }],
+			})
 			.exec()
 		if (!promoCode) {
 			throw new NotFoundException(`Promo code with ID ${id} not found`)

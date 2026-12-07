@@ -23,12 +23,14 @@ import {
 	ApiTags,
 } from '@nestjs/swagger'
 import { Request } from 'express'
+import { Action } from '../auth/casl-ability.factory'
+import { CheckPolicies } from '../auth/check-policies.decorator'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
-import { Roles } from '../auth/roles.decorator'
-import { RolesGuard } from '../auth/roles.guard'
+import { PoliciesGuard } from '../auth/policies.guard'
 import { multerImageOptions } from '../common/config/multer.config'
 import { CreateUserDto } from './dto/create-user.dto'
 import { UpdateUserDto } from './dto/update-user.dto'
+import { User } from './user.schema'
 import { UsersService } from './users.service'
 
 interface AuthenticatedRequest extends Request {
@@ -57,14 +59,23 @@ export class UsersController {
 		return this.usersService.create(dto, file)
 	}
 
-	@UseGuards(JwtAuthGuard, RolesGuard)
-	@Roles('ADMIN', 'OWNER')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Read, User))
 	@ApiBearerAuth()
 	@Get()
 	@ApiOperation({ summary: 'Get all users (Admin or Owner only)' })
 	@ApiResponse({ status: 200, description: 'List of users retrieved.' })
 	findAll() {
 		return this.usersService.findAll()
+	}
+
+	@UseGuards(JwtAuthGuard)
+	@ApiBearerAuth()
+	@Get('saved/me')
+	@ApiOperation({ summary: 'Get current user saved vehicles' })
+	@ApiResponse({ status: 200, description: 'Saved vehicles retrieved.' })
+	getSavedVehicles(@Req() req: AuthenticatedRequest) {
+		return this.usersService.getSavedVehicles(req.user._id)
 	}
 
 	@UseGuards(JwtAuthGuard)
@@ -158,8 +169,8 @@ export class UsersController {
 		return this.usersService.remove(user._id)
 	}
 
-	@UseGuards(JwtAuthGuard, RolesGuard)
-	@Roles('SYSADMIN')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Delete, User))
 	@ApiBearerAuth()
 	@Delete(':id')
 	@ApiOperation({

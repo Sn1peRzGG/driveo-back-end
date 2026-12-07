@@ -24,9 +24,10 @@ import {
 	ApiResponse,
 	ApiTags,
 } from '@nestjs/swagger'
+import { Action } from '../auth/casl-ability.factory'
+import { CheckPolicies } from '../auth/check-policies.decorator'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
-import { Roles } from '../auth/roles.decorator'
-import { RolesGuard } from '../auth/roles.guard'
+import { PoliciesGuard } from '../auth/policies.guard'
 import { multerImageOptions } from '../common/config/multer.config'
 import { CreateVehicleDto } from './dto/create-vehicle.dto'
 import { UpdateVehicleDto } from './dto/update-vehicle.dto'
@@ -60,46 +61,16 @@ export class VehiclesController {
 	@Get('search')
 	@ApiOperation({ summary: 'Search and filter vehicles with pagination' })
 	@ApiResponse({ status: 200, description: 'Search results retrieved.' })
-	@ApiQuery({
-		name: 'brand',
-		required: false,
-		type: String,
-		description: 'Comma-separated brand IDs',
-	})
-	@ApiQuery({
-		name: 'model',
-		required: false,
-		type: String,
-		description: 'Comma-separated model IDs',
-	})
-	@ApiQuery({
-		name: 'city',
-		required: false,
-		type: String,
-		description: 'Comma-separated city IDs',
-	})
+	@ApiQuery({ name: 'brand', required: false, type: String })
+	@ApiQuery({ name: 'model', required: false, type: String })
+	@ApiQuery({ name: 'city', required: false, type: String })
 	@ApiQuery({ name: 'page', required: false, type: String })
 	@ApiQuery({ name: 'limit', required: false, type: String })
 	@ApiQuery({ name: 'minPrice', required: false, type: String })
 	@ApiQuery({ name: 'maxPrice', required: false, type: String })
-	@ApiQuery({
-		name: 'seats',
-		required: false,
-		type: String,
-		description: 'Comma-separated seat counts (e.g. 4,5,7)',
-	})
-	@ApiQuery({
-		name: 'transmission',
-		required: false,
-		type: String,
-		description: 'Comma-separated transmissions',
-	})
-	@ApiQuery({
-		name: 'fuelType',
-		required: false,
-		type: String,
-		description: 'Comma-separated fuel types',
-	})
+	@ApiQuery({ name: 'seats', required: false, type: String })
+	@ApiQuery({ name: 'transmission', required: false, type: String })
+	@ApiQuery({ name: 'fuelType', required: false, type: String })
 	@ApiQuery({ name: 'isAvailable', required: false, type: String })
 	@ApiQuery({ name: 'sortBy', required: false, type: String })
 	@ApiQuery({ name: 'minYear', required: false, type: String })
@@ -153,8 +124,8 @@ export class VehiclesController {
 		)
 	}
 
-	@UseGuards(JwtAuthGuard, RolesGuard)
-	@Roles('ADMIN')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Create, 'Vehicle'))
 	@ApiBearerAuth()
 	@Post()
 	@HttpCode(HttpStatus.CREATED)
@@ -196,8 +167,8 @@ export class VehiclesController {
 		return this.vehiclesService.findOne(id)
 	}
 
-	@UseGuards(JwtAuthGuard, RolesGuard)
-	@Roles('ADMIN')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Update, 'Vehicle'))
 	@ApiBearerAuth()
 	@Patch(':id')
 	@UseInterceptors(FilesInterceptor('images', 3, multerImageOptions))
@@ -213,8 +184,8 @@ export class VehiclesController {
 		return this.vehiclesService.update(id, dto, files)
 	}
 
-	@UseGuards(JwtAuthGuard, RolesGuard)
-	@Roles('ADMIN')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Delete, 'Vehicle'))
 	@ApiBearerAuth()
 	@Delete(':id')
 	@ApiOperation({ summary: 'Delete vehicle by ID (Admin or higher)' })

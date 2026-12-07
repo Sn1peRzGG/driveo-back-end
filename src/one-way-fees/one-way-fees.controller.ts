@@ -1,16 +1,20 @@
 import {
 	Body,
 	Controller,
+	Delete,
 	Get,
+	Param,
 	ParseUUIDPipe,
+	Patch,
 	Post,
 	Query,
 	UseGuards,
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
+import { Action } from '../auth/casl-ability.factory'
+import { CheckPolicies } from '../auth/check-policies.decorator'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
-import { Roles } from '../auth/roles.decorator'
-import { RolesGuard } from '../auth/roles.guard'
+import { PoliciesGuard } from '../auth/policies.guard'
 import { CreateOneWayFeeDto } from './dto/create-one-way-fee.dto'
 import { OneWayFeesService } from './one-way-fees.service'
 
@@ -26,14 +30,35 @@ export class OneWayFeesController {
 	}
 
 	@Post()
-	@UseGuards(JwtAuthGuard, RolesGuard)
-	@Roles('FLEET_ADMIN')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Create, 'OneWayFee'))
 	@ApiBearerAuth()
 	@ApiOperation({
-		summary: 'Create or update a one-way fee (Fleet admin and higher)',
+		summary: 'Create a one-way fee (Fleet admin and higher)',
 	})
 	create(@Body() dto: CreateOneWayFeeDto) {
 		return this.oneWayFeesService.create(dto)
+	}
+
+	@Patch(':id')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Update, 'OneWayFee'))
+	@ApiBearerAuth()
+	@ApiOperation({ summary: 'Update a one-way fee (Fleet admin and higher)' })
+	update(
+		@Param('id', new ParseUUIDPipe()) id: string,
+		@Body() dto: CreateOneWayFeeDto,
+	) {
+		return this.oneWayFeesService.update(id, dto)
+	}
+
+	@Delete(':id')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Delete, 'OneWayFee'))
+	@ApiBearerAuth()
+	@ApiOperation({ summary: 'Delete a one-way fee (Fleet admin and higher)' })
+	remove(@Param('id', new ParseUUIDPipe()) id: string) {
+		return this.oneWayFeesService.remove(id)
 	}
 
 	@Get('calculate')

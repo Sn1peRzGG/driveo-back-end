@@ -35,6 +35,36 @@ export class OneWayFeesService {
 			.populate(['originCity', 'destinationCity'])
 	}
 
+	async update(id: string, dto: CreateOneWayFeeDto) {
+		if (dto.originCity === dto.destinationCity) {
+			throw new BadRequestException('Origin and destination cities must differ')
+		}
+		const cities = await this.cityModel.countDocuments({
+			_id: { $in: [dto.originCity, dto.destinationCity] },
+		} as any)
+		if (cities !== 2)
+			throw new NotFoundException('Origin or destination city not found')
+		const fee = await this.feeModel.findById(id)
+		if (!fee) throw new NotFoundException('One-way fee not found')
+		return this.feeModel
+			.findByIdAndUpdate(
+				id,
+				{
+					originCity: dto.originCity,
+					destinationCity: dto.destinationCity,
+					fee: dto.fee,
+				},
+				{ returnDocument: 'after', runValidators: true },
+			)
+			.populate(['originCity', 'destinationCity'])
+	}
+
+	async remove(id: string) {
+		const fee = await this.feeModel.findByIdAndDelete(id)
+		if (!fee) throw new NotFoundException('One-way fee not found')
+		return { success: true }
+	}
+
 	async findByRoute(
 		originCityId: string,
 		destinationCityId: string,

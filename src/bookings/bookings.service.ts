@@ -659,6 +659,14 @@ export class BookingsService {
 					} else {
 						booking.cancellationFeePaid = true
 						booking.status = BookingStatus.CANCELLED
+
+						if (booking.promoCode) {
+							await this.promoCodeModel.updateOne(
+								{ _id: booking.promoCode as any },
+								{ $inc: { usageCount: -1 } },
+								{ session },
+							)
+						}
 					}
 
 					updatedBooking = await booking.save({ session })
@@ -710,6 +718,8 @@ export class BookingsService {
 						throw new NotFoundException('Vehicle not found')
 					}
 
+					const oldPromoCodeId = booking.promoCode
+
 					let promoCodeDoc: PromoCodeDocument | null = null
 					let discountAmount = 0
 
@@ -731,7 +741,8 @@ export class BookingsService {
 
 						if (
 							promoCodeDoc.usageLimit > 0 &&
-							promoCodeDoc.usageCount >= promoCodeDoc.usageLimit
+							promoCodeDoc.usageCount >= promoCodeDoc.usageLimit &&
+							String(oldPromoCodeId) !== String(promoCodeDoc._id)
 						) {
 							throw new BadRequestException(
 								'Promo code usage limit has been reached',
@@ -744,6 +755,23 @@ export class BookingsService {
 						) {
 							throw new BadRequestException(
 								'This promo code is not valid for this vehicle',
+							)
+						}
+					}
+
+					if (String(oldPromoCodeId) !== String(promoCodeDoc?._id)) {
+						if (oldPromoCodeId) {
+							await this.promoCodeModel.updateOne(
+								{ _id: oldPromoCodeId as PromoCodeDocument['_id'] },
+								{ $inc: { usageCount: -1 } },
+								{ session },
+							)
+						}
+						if (promoCodeDoc) {
+							await this.promoCodeModel.updateOne(
+								{ _id: promoCodeDoc._id },
+								{ $inc: { usageCount: 1 } },
+								{ session },
 							)
 						}
 					}

@@ -15,24 +15,16 @@ import { extname, join } from 'path'
 import { cropImageToAspectRatio } from '../common/utils/image-processor.util'
 import { CreateUserDto } from './dto/create-user.dto'
 import { UpdateUserDto } from './dto/update-user.dto'
+import { SavedVehicle, SavedVehicleDocument } from './saved-vehicle.schema'
 import { User, UserDocument } from './user.schema'
 
 @Injectable()
 export class UsersService {
 	constructor(
 		@InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+		@InjectModel(SavedVehicle.name)
+		private readonly savedVehicleModel: Model<SavedVehicleDocument>,
 	) {}
-
-	private readonly savedVehiclesPopulate = {
-		path: 'savedVehicles',
-		match: { isDeleted: false },
-		populate: [
-			{ path: 'brand' },
-			{ path: 'model' },
-			{ path: 'category' },
-			{ path: 'city' },
-		],
-	}
 
 	private readonly uploadPath = join(process.cwd(), 'public', 'users')
 
@@ -102,33 +94,42 @@ export class UsersService {
 		}
 	}
 
-	async findAll() {
-		const users = await this.userModel
-			.find()
-			.populate({ path: 'savedVehicles', match: { isDeleted: false } })
-			.lean()
+	private async getSavedCounts(userIds?: string[]) {
+		const counts = await this.savedVehicleModel.aggregate<{
+			_id: string
+			count: number
+		}>([
+			...(userIds ? [{ $match: { userId: { $in: userIds } } }] : []),
+			{
+				$lookup: {
+					from: 'vehicles',
+					localField: 'vehicleId',
+					foreignField: '_id',
+					as: 'vehicle',
+				},
+			},
+			{ $match: { 'vehicle.isDeleted': false } },
+			{ $group: { _id: '$userId', count: { $sum: 1 } } },
+		])
+		return new Map(counts.map(item => [item._id, item.count]))
+	}
 
-		return users.map(u => {
-			if (u.savedVehicles) {
-				u.savedVehicles = u.savedVehicles.filter(item => item !== null)
-			}
-			return this.sanitizeUser(u)
-		})
+	async findAll() {
+		const [users, savedCounts] = await Promise.all([
+			this.userModel.find().lean(),
+			this.getSavedCounts(),
+		])
+		return users.map(user => ({
+			...this.sanitizeUser(user),
+			savedCount: savedCounts.get(String(user._id)) ?? 0,
+		}))
 	}
 
 	async findOne(id: string) {
-		const user = await this.userModel
-			.findById(id)
-			.populate(this.savedVehiclesPopulate)
-			.lean()
-
+		const user = await this.userModel.findById(id).lean()
 		if (!user) throw new NotFoundException('User not found')
-
-		if (user.savedVehicles) {
-			user.savedVehicles = user.savedVehicles.filter(item => item !== null)
-		}
-
-		return this.sanitizeUser(user)
+		const savedCounts = await this.getSavedCounts([id])
+		return { ...this.sanitizeUser(user), savedCount: savedCounts.get(id) ?? 0 }
 	}
 
 	async findByEmail(email: string) {
@@ -214,6 +215,7 @@ export class UsersService {
 		const user = await this.userModel.findByIdAndDelete(id)
 		if (!user) throw new NotFoundException('User not found')
 		if (user.avatarUrl) await this.deleteFile(user.avatarUrl)
+		await this.savedVehicleModel.deleteMany({ userId: id })
 		return { success: true }
 	}
 
@@ -230,25 +232,44 @@ export class UsersService {
 		if (user.avatarUrl) {
 			await this.deleteFile(user.avatarUrl)
 		}
+		await this.savedVehicleModel.deleteMany({ userId: id })
 
 		return { success: true }
 	}
 
-	async toggleSavedVehicle(id: string, vehicleId: string) {
-		const user = await this.userModel.findById(id)
-		if (!user) throw new NotFoundException('User not found')
+	async toggleSavedVehicle(userId: string, vehicleId: string) {
+		const existing = await this.savedVehicleModel.findOne({ userId, vehicleId })
 
-		const exists = user.savedVehicles.includes(vehicleId)
-		const update = exists
-			? { $pull: { savedVehicles: vehicleId } }
-			: { $addToSet: { savedVehicles: vehicleId } }
+		if (existing) {
+			await this.savedVehicleModel.deleteOne({ _id: existing._id })
+		} else {
+			try {
+				await this.savedVehicleModel.create({ userId, vehicleId })
+			} catch {
+				// Handle potential duplicate key error if the same vehicle is saved concurrently
+			}
+		}
 
-		const updated = await this.userModel
-			.findByIdAndUpdate(id, update, { returnDocument: 'after' })
-			.select('savedVehicles')
-			.populate(this.savedVehiclesPopulate)
+		return this.getSavedVehicles(userId)
+	}
+
+	async getSavedVehicles(userId: string) {
+		const favorites = await this.savedVehicleModel
+			.find({ userId })
+			.populate({
+				path: 'vehicleId',
+				match: { isDeleted: false },
+				populate: [
+					{ path: 'brand' },
+					{ path: 'model' },
+					{ path: 'category' },
+					{ path: 'city' },
+				],
+			})
 			.lean()
 
-		return (updated?.savedVehicles || []).filter(item => item !== null)
+		return favorites
+			.map(fav => fav.vehicleId)
+			.filter(vehicle => vehicle !== null)
 	}
 }

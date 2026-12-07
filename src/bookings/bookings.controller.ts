@@ -18,9 +18,10 @@ import {
 	ApiTags,
 } from '@nestjs/swagger'
 import { Request } from 'express'
+import { Action } from '../auth/casl-ability.factory'
+import { CheckPolicies } from '../auth/check-policies.decorator'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
-import { Roles } from '../auth/roles.decorator'
-import { RolesGuard } from '../auth/roles.guard'
+import { PoliciesGuard } from '../auth/policies.guard'
 import { BookingsService } from './bookings.service'
 import { CreateBookingDto } from './dto/create-booking.dto'
 import { UpdateBookingStatusDto } from './dto/update-booking-status.dto'
@@ -89,10 +90,9 @@ export class BookingsController {
 	}
 
 	@Get()
-	@UseGuards(RolesGuard)
-	@Roles('ADMIN')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Read, 'Booking'))
 	@ApiOperation({ summary: 'Get all bookings (Admin or higher)' })
-	@ApiResponse({ status: 200, description: 'All bookings retrieved.' })
 	async getAllBookings() {
 		return this.bookingsService.getAllBookings()
 	}
@@ -108,10 +108,9 @@ export class BookingsController {
 	}
 
 	@Patch(':id/status')
-	@UseGuards(RolesGuard)
-	@Roles('ADMIN')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Update, 'Booking'))
 	@ApiOperation({ summary: 'Update booking status (Admin or higher)' })
-	@ApiResponse({ status: 200, description: 'Status updated.' })
 	async updateStatus(
 		@Param('id', new ParseUUIDPipe()) id: string,
 		@Body() updateBookingStatusDto: UpdateBookingStatusDto,
@@ -154,10 +153,9 @@ export class BookingsController {
 	}
 
 	@Delete(':id')
-	@UseGuards(RolesGuard)
-	@Roles('ADMIN')
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Delete, 'Booking'))
 	@ApiOperation({ summary: 'Delete booking from database (Admin or higher)' })
-	@ApiResponse({ status: 200, description: 'Booking deleted.' })
 	async deleteBooking(@Param('id', new ParseUUIDPipe()) id: string) {
 		return this.bookingsService.deleteBooking(id)
 	}

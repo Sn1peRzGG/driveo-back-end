@@ -9,8 +9,12 @@ export class Model {
 	@Prop({ type: String, default: () => randomUUID() })
 	_id!: string
 
-	@Prop({ required: true, unique: true, trim: true })
+	@Prop({ type: String, ref: 'Brand', required: true })
+	brand!: string
+
+	@Prop({ required: true, trim: true })
 	name!: string
 }
 
 export const ModelSchema = SchemaFactory.createForClass(Model)
+ModelSchema.index({ brand: 1, name: 1 }, { unique: true })

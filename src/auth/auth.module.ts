@@ -1,13 +1,15 @@
-import { Module, forwardRef } from '@nestjs/common'
+import { Global, Module, forwardRef } from '@nestjs/common'
 import { ConfigModule, ConfigService } from '@nestjs/config'
 import { JwtModule, type JwtSignOptions } from '@nestjs/jwt'
 import { PassportModule } from '@nestjs/passport'
 import { UsersModule } from '../users/users.module'
 import { AuthController } from './auth.controller'
 import { AuthService } from './auth.service'
+import { CaslAbilityFactory } from './casl-ability.factory'
 import { JwtStrategy } from './jwt.strategy'
 import { LoginThrottlerGuard } from './login-throttler.guard'
 
+@Global()
 @Module({
 	imports: [
 		ConfigModule,
@@ -27,8 +29,13 @@ import { LoginThrottlerGuard } from './login-throttler.guard'
 			}),
 		}),
 	],
-	providers: [AuthService, JwtStrategy, LoginThrottlerGuard],
+	providers: [
+		AuthService,
+		JwtStrategy,
+		LoginThrottlerGuard,
+		CaslAbilityFactory,
+	],
 	controllers: [AuthController],
-	exports: [AuthService],
+	exports: [AuthService, CaslAbilityFactory],
 })
 export class AuthModule {}

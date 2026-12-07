@@ -1,6 +1,5 @@
 import {
 	BadRequestException,
-	ConflictException,
 	Injectable,
 	InternalServerErrorException,
 	NotFoundException,
@@ -99,17 +98,6 @@ export class VehiclesService {
 
 	async create(dto: CreateVehicleDto, files: Express.Multer.File[]) {
 		await this.ensureCityExists(dto.city)
-		const existing = await this.vehicleModel.findOne({
-			brand: dto.brand,
-			model: dto.model,
-			isDeleted: false,
-		} as any)
-		if (existing) {
-			throw new ConflictException({
-				message: 'Vehicle already exists',
-				errors: { model: ['Vehicle with this brand and model already exists'] },
-			})
-		}
 
 		const savedImages: string[] = []
 		try {
@@ -386,22 +374,6 @@ export class VehiclesService {
 
 		if (dto.city && dto.city !== current.city)
 			await this.ensureCityExists(dto.city)
-
-		if (dto.model && dto.model !== current.model) {
-			const existing = await this.vehicleModel.findOne({
-				brand: dto.brand || current.brand,
-				model: dto.model,
-				isDeleted: false,
-			} as any)
-			if (existing) {
-				throw new ConflictException({
-					message: 'Vehicle already exists',
-					errors: {
-						model: ['Vehicle with this brand and model already exists'],
-					},
-				})
-			}
-		}
 
 		const newSavedImages: string[] = []
 

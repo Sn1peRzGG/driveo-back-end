@@ -1,13 +1,17 @@
 import { Module, forwardRef } from '@nestjs/common'
 import { MongooseModule } from '@nestjs/mongoose'
-import { UsersService } from './users.service'
-import { UsersController } from './users.controller'
-import { User, UserSchema } from './user.schema'
 import { AuthModule } from '../auth/auth.module'
+import { SavedVehicle, SavedVehicleSchema } from './saved-vehicle.schema'
+import { User, UserSchema } from './user.schema'
+import { UsersController } from './users.controller'
+import { UsersService } from './users.service'
 
 @Module({
 	imports: [
-		MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
+		MongooseModule.forFeature([
+			{ name: User.name, schema: UserSchema },
+			{ name: SavedVehicle.name, schema: SavedVehicleSchema },
+		]),
 		forwardRef(() => AuthModule),
 	],
 	controllers: [UsersController],
