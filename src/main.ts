@@ -11,6 +11,7 @@ import { createCustomValidationPipe } from './common/pipes/custom-validation.pip
 async function bootstrap() {
 	const app = await NestFactory.create<NestExpressApplication>(AppModule)
 
+	app.enableShutdownHooks()
 	app.use(cookieParser())
 	app.use(helmet())
 

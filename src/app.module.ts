@@ -1,4 +1,8 @@
-import { Module } from '@nestjs/common'
+import {
+	type MiddlewareConsumer,
+	Module,
+	type NestModule,
+} from '@nestjs/common'
 import { ConfigModule, ConfigService } from '@nestjs/config'
 import { APP_GUARD } from '@nestjs/core'
 import { MongooseModule } from '@nestjs/mongoose'
@@ -12,6 +16,9 @@ import { CitiesModule } from './cities/cities.module'
 import { City, CitySchema } from './cities/city.schema'
 import { DevelopmentSeedService } from './common/seed/development-seed.service'
 import { ContactsModule } from './contacts/contacts.module'
+import { createRequestLogger } from './logs/logger.middleware'
+import { LogsModule } from './logs/logs.module'
+import { LogsService } from './logs/logs.service'
 import { ModelsModule } from './models/models.module'
 import { OneWayFee, OneWayFeeSchema } from './one-way-fees/one-way-fee.schema'
 import { OneWayFeesModule } from './one-way-fees/one-way-fees.module'
@@ -58,6 +65,7 @@ import { VehiclesModule } from './vehicles/vehicles.module'
 		ContactsModule,
 		BrandsModule,
 		ModelsModule,
+		LogsModule,
 	],
 	providers: [
 		DevelopmentSeedService,
@@ -67,4 +75,12 @@ import { VehiclesModule } from './vehicles/vehicles.module'
 		},
 	],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+	constructor(private readonly logsService: LogsService) {}
+
+	configure(consumer: MiddlewareConsumer) {
+		consumer
+			.apply(createRequestLogger(this.logsService, { prefix: '/api/v1' }))
+			.forRoutes('*')
+	}
+}

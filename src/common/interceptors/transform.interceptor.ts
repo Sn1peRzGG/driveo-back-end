@@ -4,6 +4,7 @@ import {
 	Injectable,
 	NestInterceptor,
 } from '@nestjs/common'
+import { SSE_METADATA } from '@nestjs/common/constants'
 import { Observable } from 'rxjs'
 import { map } from 'rxjs/operators'
 
@@ -18,14 +19,23 @@ export interface Response<T> {
 @Injectable()
 export class TransformInterceptor<T> implements NestInterceptor<
 	T,
-	Response<T>
+	Response<T> | T
 > {
 	intercept(
 		context: ExecutionContext,
 		next: CallHandler,
-	): Observable<Response<T>> {
+	): Observable<Response<T> | T> {
+		const isSse = Boolean(
+			Reflect.getMetadata(SSE_METADATA, context.getHandler()),
+		)
 		const ctx = context.switchToHttp()
 		const response = ctx.getResponse()
+		const contentType = response.getHeader('Content-Type')?.toString() ?? ''
+
+		if (isSse || contentType.includes('text/event-stream')) {
+			return next.handle()
+		}
+
 		const statusCode = response.statusCode
 
 		return next.handle().pipe(
