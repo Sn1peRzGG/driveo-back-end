@@ -24,10 +24,11 @@ type ResourceSubject =
 	| 'City'
 	| 'OneWayFee'
 	| 'PromoCode'
+	| 'Contact'
 	| 'GlobalLog'
 	| 'AdminLog'
 
-export type Subjects = InferSubjects<typeof User | ResourceSubject | 'all'>
+type Subjects = InferSubjects<typeof User | ResourceSubject | 'all'>
 
 export type AppAbility = ReturnType<typeof createMongoAbility>
 
@@ -75,6 +76,7 @@ export class CaslAbilityFactory {
 		const canViewLogs = user.role === 'OWNER' || user.role === 'SYSADMIN'
 		if (!canViewLogs) cannot(Action.Manage, LOG_SUBJECTS)
 		cannot([Action.Create, Action.Update, Action.Delete], LOG_SUBJECTS)
+		cannot([Action.Update, Action.Delete], 'Contact')
 
 		return build({
 			detectSubjectType: item =>

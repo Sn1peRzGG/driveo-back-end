@@ -9,7 +9,7 @@ interface IPolicyHandler {
 
 type PolicyHandlerCallback = (ability: AppAbility) => boolean
 
-export type PolicyHandler = IPolicyHandler | PolicyHandlerCallback
+type PolicyHandler = IPolicyHandler | PolicyHandlerCallback
 
 @Injectable()
 export class PoliciesGuard implements CanActivate {
