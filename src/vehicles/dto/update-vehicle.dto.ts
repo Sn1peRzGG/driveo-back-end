@@ -1,8 +1,17 @@
 import { PartialType } from '@nestjs/mapped-types'
 import { ApiPropertyOptional } from '@nestjs/swagger'
 import { Transform } from 'class-transformer'
-import { IsArray, IsOptional, IsString } from 'class-validator'
+import { IsArray, IsBoolean, IsOptional, IsString } from 'class-validator'
 import { CreateVehicleDto } from './create-vehicle.dto'
+
+const toBoolean = ({ value }: { value: unknown }) => {
+	if (typeof value === 'boolean') return value
+	if (typeof value === 'string') {
+		if (value.toLowerCase() === 'true') return true
+		if (value.toLowerCase() === 'false') return false
+	}
+	return value
+}
 
 export class UpdateVehicleDto extends PartialType(CreateVehicleDto) {
 	@ApiPropertyOptional({
@@ -18,4 +27,16 @@ export class UpdateVehicleDto extends PartialType(CreateVehicleDto) {
 	@IsArray()
 	@IsString({ each: true })
 	existingImages?: string[]
+
+	@ApiPropertyOptional({ example: true })
+	@IsOptional()
+	@Transform(toBoolean)
+	@IsBoolean()
+	isAvailable?: boolean
+
+	@ApiPropertyOptional({ example: false })
+	@IsOptional()
+	@Transform(toBoolean)
+	@IsBoolean()
+	isDeleted?: boolean
 }

@@ -73,6 +73,7 @@ export class VehiclesService {
 			features: source.features,
 			type: source.type,
 			isAvailable: source.isAvailable,
+			isDeleted: Boolean(source.isDeleted),
 		}
 	}
 
@@ -113,7 +114,6 @@ export class VehiclesService {
 				seats: Number(dto.seats),
 				isAvailable: dto.isAvailable ?? true,
 				images: savedImages,
-				isDeleted: false,
 			} as any)
 
 			return this.toResponse(
@@ -129,9 +129,10 @@ export class VehiclesService {
 		}
 	}
 
-	async findAll() {
+	async findAll(includeUnavailable: boolean = false) {
+		const filter = includeUnavailable ? {} : { isAvailable: true }
 		const vehicles = await this.vehicleModel
-			.find({ isDeleted: false })
+			.find(filter)
 			.populate(['brand', 'model', 'category', 'city'])
 			.sort({ createdAt: -1 })
 			.lean()
@@ -165,7 +166,7 @@ export class VehiclesService {
 		minYear?: number,
 		maxYear?: number,
 	) {
-		const filter: any = { isDeleted: false }
+		const filter: any = { isAvailable: true }
 
 		const brands = this.parseCommaList(brand)
 		if (brands.length > 0) {
@@ -249,7 +250,7 @@ export class VehiclesService {
 		const total = await this.vehicleModel.countDocuments(filter)
 
 		const metaAggregation = await this.vehicleModel.aggregate([
-			{ $match: { isDeleted: false } },
+			{ $match: { isAvailable: true } },
 			{
 				$group: {
 					_id: null,
@@ -354,7 +355,7 @@ export class VehiclesService {
 
 	async findOne(id: string) {
 		const vehicle = await this.vehicleModel
-			.findOne({ _id: id, isDeleted: false } as any)
+			.findOne({ _id: id } as any)
 			.populate(['brand', 'model', 'category', 'city'])
 			.lean()
 		if (!vehicle) throw new NotFoundException({ message: 'Vehicle not found' })
@@ -366,13 +367,10 @@ export class VehiclesService {
 		dto: UpdateVehicleDto,
 		files?: Express.Multer.File[],
 	) {
-		const current = await this.vehicleModel.findOne({
-			_id: id,
-			isDeleted: false,
-		} as any)
+		const current = await this.vehicleModel.findById(id)
 		if (!current) throw new NotFoundException({ message: 'Vehicle not found' })
 
-		if (dto.city && dto.city !== current.city)
+		if (dto.city && dto.city !== String(current.city))
 			await this.ensureCityExists(dto.city)
 
 		const newSavedImages: string[] = []
@@ -434,7 +432,7 @@ export class VehiclesService {
 		return this.brandModel
 			.find({
 				_id: {
-					$in: await this.vehicleModel.distinct('brand', { isDeleted: false }),
+					$in: await this.vehicleModel.distinct('brand', { isAvailable: true }),
 				},
 			} as any)
 			.sort({ name: 1 })
@@ -445,7 +443,7 @@ export class VehiclesService {
 		return this.modelModel
 			.find({
 				_id: {
-					$in: await this.vehicleModel.distinct('model', { isDeleted: false }),
+					$in: await this.vehicleModel.distinct('model', { isAvailable: true }),
 				},
 			} as any)
 			.sort({ name: 1 })
@@ -456,7 +454,7 @@ export class VehiclesService {
 		return this.cityModel
 			.find({
 				_id: {
-					$in: await this.vehicleModel.distinct('city', { isDeleted: false }),
+					$in: await this.vehicleModel.distinct('city', { isAvailable: true }),
 				},
 			} as any)
 			.sort({ name: 1 })

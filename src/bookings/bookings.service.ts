@@ -124,6 +124,16 @@ export class BookingsService {
 		return String(previousBooking.returnCity)
 	}
 
+	private assertVehicleBookable(
+		vehicle: VehicleDocument | null,
+	): asserts vehicle is VehicleDocument {
+		if (!vehicle || vehicle.isDeleted || !vehicle.isAvailable) {
+			throw new BadRequestException(
+				'This vehicle is no longer available for booking',
+			)
+		}
+	}
+
 	private async validateAndCalculateBooking(
 		input: BookingCalculationInput,
 		session: ClientSession,
@@ -154,10 +164,12 @@ export class BookingsService {
 		}
 
 		const vehicle = await this.vehicleModel.findOneAndUpdate(
-			{ _id: input.vehicleId as any, isDeleted: false },
+			{ _id: input.vehicleId as any, isDeleted: false, isAvailable: true },
 			{ $inc: { __v: 0 } },
 			{ session, returnDocument: 'after' },
 		)
+
+		this.assertVehicleBookable(vehicle)
 
 		if (!vehicle || !vehicle.isAvailable) {
 			throw new NotFoundException('Vehicle not found or unavailable for rental')
@@ -493,6 +505,11 @@ export class BookingsService {
 						)
 					}
 
+					const vehicle = await this.vehicleModel
+						.findById(booking.vehicle)
+						.session(session)
+					this.assertVehicleBookable(vehicle)
+
 					booking.status = BookingStatus.CONFIRMED
 					confirmedBooking = await booking.save({ session })
 				},
@@ -565,6 +582,16 @@ export class BookingsService {
 						)
 					}
 
+					if (
+						nextStatus === BookingStatus.CONFIRMED ||
+						nextStatus === BookingStatus.ACTIVE
+					) {
+						const vehicle = await this.vehicleModel
+							.findById(booking.vehicle)
+							.session(session)
+						this.assertVehicleBookable(vehicle)
+					}
+
 					if (nextStatus === BookingStatus.COMPLETED) {
 						const today = new Date()
 						today.setUTCHours(0, 0, 0, 0)
@@ -575,14 +602,11 @@ export class BookingsService {
 						}
 
 						if (String(booking.pickupCity) !== String(booking.returnCity)) {
-							const vehicle = await this.vehicleModel.findOneAndUpdate(
-								{ _id: booking.vehicle as any, isDeleted: false },
+							await this.vehicleModel.findByIdAndUpdate(
+								booking.vehicle,
 								{ city: booking.returnCity },
-								{ session, returnDocument: 'after' },
+								{ session },
 							)
-							if (!vehicle) {
-								throw new NotFoundException('Vehicle not found')
-							}
 						}
 					}
 
@@ -714,9 +738,7 @@ export class BookingsService {
 					const vehicle = await this.vehicleModel
 						.findById(booking.vehicle)
 						.session(session)
-					if (!vehicle) {
-						throw new NotFoundException('Vehicle not found')
-					}
+					this.assertVehicleBookable(vehicle)
 
 					const oldPromoCodeId = booking.promoCode
 

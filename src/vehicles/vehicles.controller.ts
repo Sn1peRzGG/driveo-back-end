@@ -150,12 +150,23 @@ export class VehiclesController {
 		return this.vehiclesService.create(dto, files)
 	}
 
+	@UseGuards(JwtAuthGuard, PoliciesGuard)
+	@CheckPolicies(ability => ability.can(Action.Manage, 'Vehicle'))
+	@ApiBearerAuth()
+	@Get('admin')
+	@ApiOperation({ summary: 'Get all vehicles including unavailable (Admin)' })
+	@ApiOkResponse({ type: VehicleResponseDto, isArray: true })
+	@ApiResponse({ status: 200, description: 'All vehicles retrieved.' })
+	findAllAdmin() {
+		return this.vehiclesService.findAll(true)
+	}
+
 	@Get()
 	@ApiOperation({ summary: 'Get all active vehicles' })
 	@ApiOkResponse({ type: VehicleResponseDto, isArray: true })
 	@ApiResponse({ status: 200, description: 'Vehicles list retrieved.' })
 	findAll() {
-		return this.vehiclesService.findAll()
+		return this.vehiclesService.findAll(false)
 	}
 
 	@Get(':id')
