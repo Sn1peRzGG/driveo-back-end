@@ -50,6 +50,7 @@ export class User {
 	@Prop({
 		required: true,
 		unique: true,
+		trim: true,
 	})
 	phoneNumber!: string
 

@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { Transform } from 'class-transformer'
 import {
 	IsDateString,
 	IsEmail,
@@ -69,7 +70,17 @@ export class CreateUserDto {
 
 	@ApiProperty({
 		example: '+491711234567',
-		description: 'Phone number',
+		description: 'Phone number (with or without leading +)',
+	})
+	@Transform(({ value }) => {
+		if (typeof value !== 'string') return value
+		const cleaned = value.trim().replace(/[^\d+]/g, '')
+		if (!cleaned) return ''
+		if (cleaned.startsWith('+')) {
+			return '+' + cleaned.slice(1).replace(/\D/g, '')
+		}
+		const digitsOnly = cleaned.replace(/\D/g, '').replace(/^0+/, '')
+		return digitsOnly ? `+${digitsOnly}` : ''
 	})
 	@IsPhoneNumber(undefined, {
 		message: 'Invalid phone number',
