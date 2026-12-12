@@ -8,8 +8,10 @@ import { AdminLog } from './admin-log.schema'
 import { GlobalLog } from './global-log.schema'
 import {
 	ACTOR_CACHE_MS,
+	ADMIN_SORT_FIELDS,
 	DEFAULT_PAGE_SIZE,
 	FLUSH_INTERVAL_MS,
+	GLOBAL_SORT_FIELDS,
 	LOG_LEVELS,
 	MAX_PAGE_SIZE,
 	type LogLevel,
@@ -118,7 +120,7 @@ export class LogsService implements OnModuleDestroy {
 		}
 		this.applyDateRange(filter, query)
 
-		return this.paginate(this.globalModel, filter, query)
+		return this.paginate(this.globalModel, filter, query, GLOBAL_SORT_FIELDS)
 	}
 
 	findAdmin(query: LogsQuery) {
@@ -144,7 +146,7 @@ export class LogsService implements OnModuleDestroy {
 		}
 		this.applyDateRange(filter, query)
 
-		return this.paginate(this.adminModel, filter, query)
+		return this.paginate(this.adminModel, filter, query, ADMIN_SORT_FIELDS)
 	}
 
 	private applyDateRange(filter: Record<string, any>, query: LogsQuery) {
@@ -161,6 +163,7 @@ export class LogsService implements OnModuleDestroy {
 		model: Model<T>,
 		filter: Record<string, any>,
 		query: LogsQuery,
+		sortFields: readonly string[],
 	) {
 		const page = Math.max(1, parseInt(query.page ?? '1', 10) || 1)
 		const limit = Math.min(
@@ -172,10 +175,26 @@ export class LogsService implements OnModuleDestroy {
 			),
 		)
 
+		const sortBy =
+			query.sortBy && sortFields.includes(query.sortBy)
+				? query.sortBy
+				: 'createdAt'
+		const direction =
+			query.sortOrder === 'asc'
+				? 1
+				: query.sortOrder === 'desc'
+					? -1
+					: sortBy === 'createdAt'
+						? -1
+						: 1
+		const sort: Record<string, 1 | -1> = { [sortBy]: direction }
+		if (sortBy !== 'createdAt') sort.createdAt = -1
+
 		const [data, total] = await Promise.all([
 			model
 				.find(filter)
-				.sort({ createdAt: -1 })
+				.sort(sort)
+				.allowDiskUse(true)
 				.skip((page - 1) * limit)
 				.limit(limit)
 				.lean(),

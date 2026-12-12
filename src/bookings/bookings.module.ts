@@ -6,6 +6,7 @@ import { PromoCode, PromoCodeSchema } from '../promo-codes/promo-code.schema'
 import { User, UserSchema } from '../users/user.schema'
 import { Vehicle, VehicleSchema } from '../vehicles/vehicle.schema'
 import { Booking, BookingSchema } from './booking.schema'
+import { BookingsCronService } from './bookings-cron.service'
 import { BookingsController } from './bookings.controller'
 import { BookingsService } from './bookings.service'
 
@@ -21,6 +22,6 @@ import { BookingsService } from './bookings.service'
 		]),
 	],
 	controllers: [BookingsController],
-	providers: [BookingsService],
+	providers: [BookingsService, BookingsCronService],
 })
 export class BookingsModule {}

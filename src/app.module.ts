@@ -6,6 +6,7 @@ import {
 import { ConfigModule, ConfigService } from '@nestjs/config'
 import { APP_GUARD } from '@nestjs/core'
 import { MongooseModule } from '@nestjs/mongoose'
+import { ScheduleModule } from '@nestjs/schedule'
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler'
 import { AuthModule } from './auth/auth.module'
 import { BookingsModule } from './bookings/bookings.module'
@@ -66,6 +67,7 @@ import { VehiclesModule } from './vehicles/vehicles.module'
 		BrandsModule,
 		ModelsModule,
 		LogsModule,
+		ScheduleModule.forRoot(),
 	],
 	providers: [
 		DevelopmentSeedService,
